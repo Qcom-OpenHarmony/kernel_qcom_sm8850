@@ -36,6 +36,8 @@ cat "${REPO_DIR}/configs/ohos_sm8850.fragment" >> "${OUT_DIR}/.config"
 # Enable GENDWARFKSYMS (Android 16 GKI KMI CRC match!) + MODULE_FORCE_LOAD safety;
 # disable TRIM_UNUSED_KSYMS so all stock vendor_boot/vendor_dlkm .ko symbols remain exported.
 "${KERNEL_SRC}/scripts/config" --file "${OUT_DIR}/.config" \
+    --set-str LOCALVERSION "-android16-6-o-gd49c9d7602d2-4k" \
+    --disable LOCALVERSION_AUTO \
     --enable ACCESS_TOKENID \
     --enable GENDWARFKSYMS \
     --enable MODULE_FORCE_LOAD \

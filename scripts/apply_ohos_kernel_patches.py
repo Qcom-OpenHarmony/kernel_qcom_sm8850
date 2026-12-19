@@ -29,6 +29,14 @@ def main():
     kdir = pathlib.Path(sys.argv[1])
     ohos_drv = pathlib.Path(sys.argv[2])
 
+    # 0. Align SUBLEVEL to 69 so vermagic matches stock Android 16 GKI 6.12.69 vendor modules
+    patch_file(
+        kdir / "Makefile",
+        "SUBLEVEL = 69",
+        "SUBLEVEL = 58\n",
+        "SUBLEVEL = 69\n",
+    )
+
     # 1. Copy drivers/accesstokenid/
     dst_at = kdir / "drivers/accesstokenid"
     if dst_at.exists():
