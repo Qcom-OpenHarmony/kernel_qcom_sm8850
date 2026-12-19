@@ -33,6 +33,9 @@ cat "${REPO_DIR}/configs/ohos_sm8850.fragment" >> "${OUT_DIR}/.config"
 # disable strict module signature protect list so our OHOS image boots cleanly.
 "${KERNEL_SRC}/scripts/config" --file "${OUT_DIR}/.config" \
     --enable ACCESS_TOKENID \
+    --disable GENDWARFKSYMS \
+    --disable DEBUG_INFO_BTF \
+    --disable RUST \
     --disable TRIM_UNUSED_KSYMS \
     --disable MODULE_SIG_FORCE \
     --disable MODULE_SIG_PROTECT \
