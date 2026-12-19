@@ -124,8 +124,8 @@ def main():
     patch_file(
         kdir / "drivers/android/binder_internal.h",
         "u64 sender_tokenid;",
-        "\tANDROID_OEM_DATA(1);\n};",
-        "\tANDROID_OEM_DATA(1);\n"
+        "\tspinlock_t lock;\n\tANDROID_VENDOR_DATA(1);\n\tANDROID_OEM_DATA(1);\n};",
+        "\tspinlock_t lock;\n\tANDROID_VENDOR_DATA(1);\n\tANDROID_OEM_DATA(1);\n"
         "#ifdef CONFIG_ACCESS_TOKENID\n"
         "\tu64 sender_tokenid;\n"
         "\tu64 first_tokenid;\n"
@@ -186,7 +186,7 @@ def main():
         "\t\tbreak;\n"
         "\tcase BINDER_FEATURE_SET: {\n"
         "\t\tstruct binder_feature_set __user *features = ubuf;\n"
-        "\t\tif (size != sizeof(struct binder_feature_set)) {\n"
+        "\t\tif (_IOC_SIZE(cmd) != sizeof(struct binder_feature_set)) {\n"
         "\t\t\tret = -EINVAL;\n"
         "\t\t\tgoto err;\n"
         "\t\t}\n"
@@ -200,7 +200,7 @@ def main():
         "\tcase BINDER_GET_ACCESS_TOKEN: {\n"
         "\t\tstruct access_token __user *tokens = ubuf;\n"
         "\t\tu64 token, ftoken;\n"
-        "\t\tif (size != sizeof(struct access_token)) {\n"
+        "\t\tif (_IOC_SIZE(cmd) != sizeof(struct access_token)) {\n"
         "\t\t\tret = -EINVAL;\n"
         "\t\t\tgoto err;\n"
         "\t\t}\n"
@@ -218,7 +218,7 @@ def main():
         "\tcase BINDER_GET_SENDER_INFO: {\n"
         "\t\tstruct binder_sender_info __user *sender = ubuf;\n"
         "\t\tu64 token, ftoken, sender_pid_nr;\n"
-        "\t\tif (size != sizeof(struct binder_sender_info)) {\n"
+        "\t\tif (_IOC_SIZE(cmd) != sizeof(struct binder_sender_info)) {\n"
         "\t\t\tret = -EINVAL;\n"
         "\t\t\tgoto err;\n"
         "\t\t}\n"
