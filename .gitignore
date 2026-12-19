@@ -1,0 +1,10 @@
+out/
+*.img
+*.ko
+*.dtb
+*.dtbo
+*.o
+*.orig
+*.rej
+*.log
+.DS_Store

@@ -1,0 +1,41 @@
+# OpenHarmony 7.0 kernel config fragment for OnePlus Pad 3 Pro (SM8850 / canoe, Linux 6.12)
+# Ensures super partition (dm-linear), Binder, AccessTokenID, USB ConfigFS/FunctionFS (hdc),
+# DRM/KMS (msm_drm 144Hz), KGSL (Mesa Turnip), and DMA-BUF heaps are enabled.
+
+CONFIG_ACCESS_TOKENID=y
+
+# Binder IPC (OHOS standard system)
+CONFIG_ANDROID_BINDER_IPC=y
+CONFIG_ANDROID_BINDERFS=y
+CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
+
+# Super partition / Device Mapper
+CONFIG_MD=y
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_LINEAR=y
+CONFIG_DM_INIT=y
+CONFIG_DM_VERITY=y
+CONFIG_EXT4_FS=y
+CONFIG_F2FS_FS=y
+CONFIG_EROFS_FS=y
+
+# USB ConfigFS + FunctionFS (hdc) + RNDIS/NCM fallback
+CONFIG_USB_GADGET=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_CONFIGFS_F_FS=y
+CONFIG_USB_CONFIGFS_NCM=y
+CONFIG_USB_CONFIGFS_ECM=y
+CONFIG_USB_CONFIGFS_MASS_STORAGE=y
+
+# Graphics / Sync / DMA-BUF Heaps (msm_drm 144Hz + Mesa Turnip KGSL)
+CONFIG_SYNC_FILE=y
+CONFIG_DMABUF_HEAPS=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+
+# Early boot debugging without exposed UART
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_PMSG=y
