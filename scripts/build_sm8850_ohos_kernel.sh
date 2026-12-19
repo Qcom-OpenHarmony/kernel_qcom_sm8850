@@ -7,10 +7,12 @@ set -euo pipefail
 PORT_WORK="${PORT_WORK:-/home/ohctf/port_work}"
 KERNEL_SRC="${KERNEL_SRC:-${PORT_WORK}/kernel_src_sm8850/kernel_platform/common}"
 CLANG_BIN="${PORT_WORK}/kernel_src_sm8850/kernel_platform/prebuilts/clang/host/linux-x86/clang-r536225/bin"
+KTOOLS_DIR="${PORT_WORK}/kernel_src_sm8850/kernel_platform/prebuilts/kernel-build-tools/linux-x86"
 REPO_DIR="${PORT_WORK}/kernel_qcom_sm8850"
 OUT_DIR="${PORT_WORK}/out_kernel_sm8850"
 
-export PATH="${CLANG_BIN}:${PATH}"
+export PATH="${CLANG_BIN}:${KTOOLS_DIR}/bin:${PATH}"
+export LD_LIBRARY_PATH="${KTOOLS_DIR}/lib64:${LD_LIBRARY_PATH:-}"
 
 echo "==> [1/4] Applying OHOS 7.0 kernel patches (AccessTokenID + Binder) to $KERNEL_SRC"
 python3 "${REPO_DIR}/scripts/apply_ohos_kernel_patches.py" "$KERNEL_SRC" "${REPO_DIR}/ohos_drivers"
@@ -24,16 +26,19 @@ MAKE_ARGS=(
     "LLVM=1"
     "LLVM_IAS=1"
     "CROSS_COMPILE=aarch64-linux-gnu-"
+    "HOSTCFLAGS=-I${KTOOLS_DIR}/include"
+    "HOSTLDFLAGS=-L${KTOOLS_DIR}/lib64 -Wl,-rpath,${KTOOLS_DIR}/lib64"
 )
 
 make "${MAKE_ARGS[@]}" gki_defconfig
 cat "${REPO_DIR}/configs/ohos_sm8850.fragment" >> "${OUT_DIR}/.config"
 
-# Disable TRIM_UNUSED_KSYMS so all vendor_boot/vendor_dlkm .ko symbols remain exported;
-# disable strict module signature protect list so our OHOS image boots cleanly.
+# Enable GENDWARFKSYMS (Android 16 GKI KMI CRC match!) + MODULE_FORCE_LOAD safety;
+# disable TRIM_UNUSED_KSYMS so all stock vendor_boot/vendor_dlkm .ko symbols remain exported.
 "${KERNEL_SRC}/scripts/config" --file "${OUT_DIR}/.config" \
     --enable ACCESS_TOKENID \
-    --disable GENDWARFKSYMS \
+    --enable GENDWARFKSYMS \
+    --enable MODULE_FORCE_LOAD \
     --disable DEBUG_INFO_BTF \
     --disable RUST \
     --disable TRIM_UNUSED_KSYMS \
