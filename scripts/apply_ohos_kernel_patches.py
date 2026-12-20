@@ -179,6 +179,24 @@ def main():
         "\t\tbinder_inner_proc_unlock(thread->proc);\n"
         "#endif\n",
     )
+    # 8b. Report the real sender pid for one-way (async) BR_TRANSACTIONs.
+    # Stock Linux binder reports sender_pid = 0 for TF_ONE_WAY, so OHOS
+    # IPCSkeleton::GetCallingPid() returns 0 and RenderService
+    # (RSTransactionData::IsCallingPidValid) drops every async COMMIT_TRANSACTION
+    # from non-system HAPs -> third-party apps stuck on startingWindow.
+    # HongMeng kernel returns the real pid here; align Linux with it.
+    # BR_REPLY keeps sender_pid = 0 (unchanged semantics).
+    patch_file(
+        binder_c,
+        "OHOS_ONEWAY_SENDER_PID",
+        "\t\t} else {\n\t\t\ttrd->sender_pid = 0;\n\t\t}\n",
+        "\t\t} else {\n"
+        "\t\t\t/* OHOS_ONEWAY_SENDER_PID */\n"
+        "\t\t\ttrd->sender_pid = (cmd == BR_TRANSACTION &&\n"
+        "\t\t\t\t\t   (t->flags & TF_ONE_WAY)) ?\n"
+        "\t\t\t\t\t  t->from_pid : 0;\n"
+        "\t\t}\n",
+    )
     patch_file(
         binder_c,
         "case BINDER_GET_ACCESS_TOKEN:",
