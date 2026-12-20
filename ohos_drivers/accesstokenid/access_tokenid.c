@@ -348,7 +348,9 @@ static long access_tokenid_ioctl(struct file *file, unsigned int cmd,
 			ret = access_tokenid_set_permission(file, uarg);
 			break;
 		default:
-			pr_err("%s: access tokenid cmd error, cmd:%u\n", __func__, cmd);
+			if (_IOC_TYPE(cmd) != ACCESS_TOKEN_ID_IOCTL_BASE)
+				return -ENOTTY;
+			pr_warn_ratelimited("%s: unsupported access tokenid cmd:%u\n", __func__, cmd);
 			ret = -EOPNOTSUPP;
 	}
 
