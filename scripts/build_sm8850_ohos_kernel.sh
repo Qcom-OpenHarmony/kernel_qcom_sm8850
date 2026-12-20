@@ -33,13 +33,19 @@ MAKE_ARGS=(
 make "${MAKE_ARGS[@]}" gki_defconfig
 cat "${REPO_DIR}/configs/ohos_sm8850.fragment" >> "${OUT_DIR}/.config"
 
-# Enable GENDWARFKSYMS (Android 16 GKI KMI CRC match!) + MODULE_FORCE_LOAD safety;
-# disable TRIM_UNUSED_KSYMS so all stock vendor_boot/vendor_dlkm .ko symbols remain exported.
+# Enable GENDWARFKSYMS + EXTENDED_MODVERSIONS + CFI_ICALL_NORMALIZE_INTEGERS (exact Android 16
+# GKI 6.12 KMI & kCFI ABI match with stock vendor_boot/vendor_dlkm .ko modules!), plus
+# CFI_PERMISSIVE and MODULE_FORCE_LOAD safety during OHOS bring-up.
 "${KERNEL_SRC}/scripts/config" --file "${OUT_DIR}/.config" \
-    --set-str LOCALVERSION "-android16-6-o-gd49c9d7602d2-4k" \
+    --set-str LOCALVERSION "-android16-6-g5fd39602326e-ab16372235-4k" \
     --disable LOCALVERSION_AUTO \
     --enable ACCESS_TOKENID \
     --enable GENDWARFKSYMS \
+    --enable EXTENDED_MODVERSIONS \
+    --enable CFI_CLANG \
+    --enable CFI_ICALL_NORMALIZE_INTEGERS \
+    --enable CFI_PERMISSIVE \
+    --set-val GKI_TASK_STRUCT_VENDOR_SIZE_MAX 1024 \
     --enable MODULE_FORCE_LOAD \
     --disable DEBUG_INFO_BTF \
     --disable RUST \
@@ -53,7 +59,8 @@ cat "${REPO_DIR}/configs/ohos_sm8850.fragment" >> "${OUT_DIR}/.config"
 make "${MAKE_ARGS[@]}" olddefconfig
 
 echo "==> [3/4] Compiling SM8850 6.12 OHOS Image with $(nproc) cores..."
-make "${MAKE_ARGS[@]}" -j"$(nproc)" Image
+# Override LOCALVERSION env so setlocalversion does not append a trailing '+'
+make "${MAKE_ARGS[@]}" LOCALVERSION="" -j"$(nproc)" Image
 
 echo "==> [4/4] Kernel build complete!"
 ls -lh "${OUT_DIR}/arch/arm64/boot/Image"
