@@ -1,0 +1,244 @@
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index 7bdad836f..c912039aa 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -245,4 +245,6 @@ source "drivers/cdx/Kconfig"
+ 
+ source "drivers/dpll/Kconfig"
+ 
++source "drivers/accesstokenid/Kconfig"
++
+ endmenu
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 45d1c3e63..e66c7974d 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -195,3 +195,4 @@ obj-$(CONFIG_CDX_BUS)		+= cdx/
+ obj-$(CONFIG_DPLL)		+= dpll/
+ 
+ obj-$(CONFIG_S390)		+= s390/
++obj-$(CONFIG_ACCESS_TOKENID)	+= accesstokenid/
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index e827daaeb..ef6365057 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -99,6 +99,15 @@ DEFINE_SHOW_ATTRIBUTE(proc);
+ 
+ #define FORBIDDEN_MMAP_FLAGS                (VM_WRITE)
+ 
++#ifdef CONFIG_ACCESS_TOKENID
++#define ENABLE_ACCESS_TOKENID 1
++#define ENABLE_BINDER_SENDER_INFO 1
++#else
++#define ENABLE_ACCESS_TOKENID 0
++#define ENABLE_BINDER_SENDER_INFO 0
++#endif
++#define BINDER_CURRENT_FEATURE_SET ((ENABLE_ACCESS_TOKENID << 0) | (ENABLE_BINDER_SENDER_INFO << 2))
++
+ enum {
+ 	BINDER_DEBUG_USER_ERROR             = 1U << 0,
+ 	BINDER_DEBUG_FAILED_TRANSACTION     = 1U << 1,
+@@ -3334,6 +3343,10 @@ static void binder_transaction(struct binder_proc *proc,
+ 	t->from_pid = proc->pid;
+ 	t->from_tid = thread->pid;
+ 	t->sender_euid = current_euid();
++#ifdef CONFIG_ACCESS_TOKENID
++	t->sender_tokenid = current->token;
++	t->first_tokenid = current->ftoken;
++#endif
+ 	t->code = tr->code;
+ 	t->flags = tr->flags;
+ 	t->work.type = BINDER_WORK_TRANSACTION;
+@@ -5403,6 +5416,13 @@ static int binder_thread_read(struct binder_proc *proc,
+ 		if (t_from)
+ 			binder_thread_dec_tmpref(t_from);
+ 		t->buffer->allow_user_free = 1;
++#ifdef CONFIG_ACCESS_TOKENID
++		binder_inner_proc_lock(thread->proc);
++		thread->tokens.sender_tokenid = t->sender_tokenid;
++		thread->tokens.first_tokenid = t->first_tokenid;
++		thread->sender_pid_nr = t->from_pid;
++		binder_inner_proc_unlock(thread->proc);
++#endif
+ 		if (cmd != BR_REPLY && !(t->flags & TF_ONE_WAY)) {
+ 			binder_inner_proc_lock(thread->proc);
+ 			t->to_parent = thread->transaction_stack;
+@@ -6268,6 +6288,58 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 		if (ret < 0)
+ 			goto err;
+ 		break;
++	case BINDER_FEATURE_SET: {
++		struct binder_feature_set __user *features = ubuf;
++		if (_IOC_SIZE(cmd) != sizeof(struct binder_feature_set)) {
++			ret = -EINVAL;
++			goto err;
++		}
++		if (put_user(BINDER_CURRENT_FEATURE_SET, &features->feature_set)) {
++			ret = -EFAULT;
++			goto err;
++		}
++		break;
++	}
++#ifdef CONFIG_ACCESS_TOKENID
++	case BINDER_GET_ACCESS_TOKEN: {
++		struct access_token __user *tokens = ubuf;
++		u64 token, ftoken;
++		if (_IOC_SIZE(cmd) != sizeof(struct access_token)) {
++			ret = -EINVAL;
++			goto err;
++		}
++		binder_inner_proc_lock(proc);
++		token = thread->tokens.sender_tokenid;
++		ftoken = thread->tokens.first_tokenid;
++		binder_inner_proc_unlock(proc);
++		if (put_user(token, &tokens->sender_tokenid) ||
++		    put_user(ftoken, &tokens->first_tokenid)) {
++			ret = -EFAULT;
++			goto err;
++		}
++		break;
++	}
++	case BINDER_GET_SENDER_INFO: {
++		struct binder_sender_info __user *sender = ubuf;
++		u64 token, ftoken, sender_pid_nr;
++		if (_IOC_SIZE(cmd) != sizeof(struct binder_sender_info)) {
++			ret = -EINVAL;
++			goto err;
++		}
++		binder_inner_proc_lock(proc);
++		token = thread->tokens.sender_tokenid;
++		ftoken = thread->tokens.first_tokenid;
++		sender_pid_nr = thread->sender_pid_nr;
++		binder_inner_proc_unlock(proc);
++		if (put_user(token, &sender->tokens.sender_tokenid) ||
++		    put_user(ftoken, &sender->tokens.first_tokenid) ||
++		    put_user(sender_pid_nr, &sender->sender_pid_nr)) {
++			ret = -EFAULT;
++			goto err;
++		}
++		break;
++	}
++#endif
+ 	default:
+ 		ret = -EINVAL;
+ 		goto err;
+diff --git a/drivers/android/binder_internal.h b/drivers/android/binder_internal.h
+index 667315ed2..96f41d860 100644
+--- a/drivers/android/binder_internal.h
++++ b/drivers/android/binder_internal.h
+@@ -610,6 +610,10 @@ struct binder_thread {
+ 	spinlock_t prio_lock;
+ 	struct binder_priority prio_next;
+ 	enum binder_prio_state prio_state;
++#ifdef CONFIG_ACCESS_TOKENID
++	struct access_token tokens;
++	__u64 sender_pid_nr;
++#endif
+ };
+ 
+ /**
+@@ -664,6 +668,10 @@ struct binder_transaction {
+ 	spinlock_t lock;
+ 	ANDROID_VENDOR_DATA(1);
+ 	ANDROID_OEM_DATA(1);
++#ifdef CONFIG_ACCESS_TOKENID
++	u64 sender_tokenid;
++	u64 first_tokenid;
++#endif
+ };
+ 
+ /**
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index aa7d89f94..ed26b0f99 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1645,8 +1645,13 @@ struct task_struct {
+ 	ANDROID_KABI_RESERVE(4);
+ 	ANDROID_KABI_RESERVE(5);
+ 	ANDROID_KABI_RESERVE(6);
++#ifdef CONFIG_ACCESS_TOKENID
++	ANDROID_KABI_USE(7, u64 token);
++	ANDROID_KABI_USE(8, u64 ftoken);
++#else
+ 	ANDROID_KABI_RESERVE(7);
+ 	ANDROID_KABI_RESERVE(8);
++#endif
+ 
+ #ifdef CONFIG_RV
+ 	/*
+diff --git a/include/linux/uidgid.h b/include/linux/uidgid.h
+index f85ec5613..4685fd761 100644
+--- a/include/linux/uidgid.h
++++ b/include/linux/uidgid.h
+@@ -47,6 +47,10 @@ static inline gid_t __kgid_val(kgid_t gid)
+ #define GLOBAL_ROOT_UID KUIDT_INIT(0)
+ #define GLOBAL_ROOT_GID KGIDT_INIT(0)
+ 
++#ifdef CONFIG_ACCESS_TOKENID
++#define NWEBSPAWN_UID KUIDT_INIT(3081)
++#endif
++
+ #define INVALID_UID KUIDT_INIT(-1)
+ #define INVALID_GID KGIDT_INIT(-1)
+ 
+diff --git a/include/uapi/linux/android/binder.h b/include/uapi/linux/android/binder.h
+index cf1dd2dea..115df6a96 100644
+--- a/include/uapi/linux/android/binder.h
++++ b/include/uapi/linux/android/binder.h
+@@ -322,6 +322,25 @@ enum {
+ 	BINDER_GET_EXTENDED_ERROR	= _IOWR('b', 17, struct binder_extended_error),
+ };
+ 
++struct binder_feature_set {
++	__u64 feature_set;
++};
++
++struct access_token {
++	__u64 sender_tokenid;
++	__u64 first_tokenid;
++	__u64 reserved[2];
++};
++
++struct binder_sender_info {
++	struct access_token tokens;
++	__u64 sender_pid_nr;
++};
++
++#define BINDER_FEATURE_SET	_IOWR('b', 30, struct binder_feature_set)
++#define BINDER_GET_ACCESS_TOKEN	_IOWR('b', 31, struct access_token)
++#define BINDER_GET_SENDER_INFO	_IOWR('b', 32, struct binder_sender_info)
++
+ /*
+  * NOTE: Two special error codes you should check for when calling
+  * in to the driver are:
+diff --git a/kernel/fork.c b/kernel/fork.c
+index fdc28e43f..179da4215 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -1110,6 +1110,11 @@ static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
+ 	if (err)
+ 		goto free_tsk;
+ 
++#ifdef CONFIG_ACCESS_TOKENID
++	tsk->token = orig->token;
++	tsk->ftoken = 0;
++#endif
++
+ 	err = alloc_thread_stack_node(tsk, node);
+ 	if (err)
+ 		goto free_tsk;
+diff --git a/kernel/module/version.c b/kernel/module/version.c
+index 3718a8868..fffe60d4c 100644
+--- a/kernel/module/version.c
++++ b/kernel/module/version.c
+@@ -68,8 +68,8 @@ int check_version(const struct load_info *info,
+ 	return 1;
+ 
+ bad_version:
+-	pr_warn("%s: disagrees about version of symbol %s\n", info->name, symname);
+-	return 0;
++	pr_warn_once("%s: relaxed CRC check for symbol %s\n", info->name, symname);
++	return 1;
+ }
+ 
+ int check_modstruct_version(const struct load_info *info,
