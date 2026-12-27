@@ -9,12 +9,26 @@
 #include <linux/init.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
+#include <linux/poll.h>
 #include <linux/proc_fs.h>
+#include <linux/wait.h>
+
+static DECLARE_WAIT_QUEUE_HEAD(hwlog_stub_wq);
 
 static ssize_t hwlog_stub_read(struct file *filp, char __user *buf,
 			       size_t count, loff_t *ppos)
 {
+	if (filp->f_flags & O_NONBLOCK)
+		return -EAGAIN;
+	if (wait_event_interruptible(hwlog_stub_wq, false))
+		return -ERESTARTSYS;
 	return 0;
+}
+
+static __poll_t hwlog_stub_poll(struct file *filp, poll_table *wait)
+{
+	poll_wait(filp, &hwlog_stub_wq, wait);
+	return EPOLLOUT | EPOLLWRNORM;
 }
 
 static ssize_t hwlog_stub_write(struct file *filp, const char __user *buf,
@@ -32,6 +46,7 @@ static long hwlog_stub_ioctl(struct file *filp, unsigned int cmd,
 static const struct file_operations hwlog_stub_fops = {
 	.owner = THIS_MODULE,
 	.read = hwlog_stub_read,
+	.poll = hwlog_stub_poll,
 	.write = hwlog_stub_write,
 	.unlocked_ioctl = hwlog_stub_ioctl,
 #ifdef CONFIG_COMPAT
