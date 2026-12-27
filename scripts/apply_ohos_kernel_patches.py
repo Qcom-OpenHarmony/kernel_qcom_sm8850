@@ -264,6 +264,243 @@ def main():
         "#endif\n",
     )
 
+    # AnCo / iSulad container support: binderfs cdev + mknod minor lookup so
+    # container /dev/binder & /dev/hwbinder (mknod'd with host binderfs major:minor)
+    # resolve directly to the host binderfs device (allowing Android servicemanager
+    # to register as SA 9999 with host OHOS samgr).
+    binder_internal_h = k / "drivers/android/binder_internal.h"
+    binderfs_c = k / "drivers/android/binderfs.c"
+    loop_c = k / "drivers/block/loop.c"
+
+    patch_file(
+        binder_internal_h,
+        "binderfs_lookup_mknod_device",
+        "#ifdef CONFIG_ANDROID_BINDERFS\n"
+        "extern bool is_binderfs_device(const struct inode *inode);\n",
+        "#ifdef CONFIG_ANDROID_BINDERFS\n"
+        "extern bool is_binderfs_device(const struct inode *inode);\n"
+        "extern struct binder_device *binderfs_lookup_mknod_device(dev_t rdev,\n"
+        "\t\t\t\t\t\t\t  struct dentry **proc_log_dir_out);\n",
+    )
+    patch_file(
+        binder_internal_h,
+        "static inline struct binder_device *binderfs_lookup_mknod_device",
+        "static inline bool is_binderfs_device(const struct inode *inode)\n"
+        "{\n"
+        "\treturn false;\n"
+        "}\n",
+        "static inline bool is_binderfs_device(const struct inode *inode)\n"
+        "{\n"
+        "\treturn false;\n"
+        "}\n"
+        "static inline struct binder_device *binderfs_lookup_mknod_device(dev_t rdev,\n"
+        "\t\t\t\t\t\t\t\t struct dentry **proc_log_dir_out)\n"
+        "{\n"
+        "\treturn NULL;\n"
+        "}\n",
+    )
+    patch_file(
+        binder_c,
+        "binderfs_lookup_mknod_device",
+        "\tif (is_binderfs_device(nodp)) {\n"
+        "\t\tbinder_dev = nodp->i_private;\n"
+        "\t\tinfo = nodp->i_sb->s_fs_info;\n"
+        "\t\tbinder_binderfs_dir_entry_proc = info->proc_log_dir;\n"
+        "\t} else {\n"
+        "\t\tbinder_dev = container_of(filp->private_data,\n"
+        "\t\t\t\t\t  struct binder_device, miscdev);\n"
+        "\t}\n"
+        "\trefcount_inc(&binder_dev->ref);\n",
+        "\tif (is_binderfs_device(nodp)) {\n"
+        "\t\tbinder_dev = nodp->i_private;\n"
+        "\t\tinfo = nodp->i_sb->s_fs_info;\n"
+        "\t\tbinder_binderfs_dir_entry_proc = info->proc_log_dir;\n"
+        "\t\trefcount_inc(&binder_dev->ref);\n"
+        "\t} else if ((binder_dev = binderfs_lookup_mknod_device(\n"
+        "\t\t\t    nodp->i_rdev,\n"
+        "\t\t\t    &binder_binderfs_dir_entry_proc)) != NULL) {\n"
+        "\t\t/* refcount already incremented under binderfs_ns_lock */\n"
+        "\t} else if (filp->private_data) {\n"
+        "\t\tbinder_dev = container_of(filp->private_data,\n"
+        "\t\t\t\t\t  struct binder_device, miscdev);\n"
+        "\t\trefcount_inc(&binder_dev->ref);\n"
+        "\t} else {\n"
+        "\t\tput_cred(proc->cred);\n"
+        "\t\tput_task_struct(proc->tsk);\n"
+        "\t\tdbitmap_free(&proc->dmap);\n"
+        "\t\tkfree(proc_wrap);\n"
+        "\t\treturn -ENXIO;\n"
+        "\t}\n",
+    )
+    patch_file(
+        binderfs_c,
+        "<linux/cdev.h>",
+        "#include <linux/compiler_types.h>\n",
+        "#include <linux/compiler_types.h>\n#include <linux/cdev.h>\n",
+    )
+    patch_file(
+        binderfs_c,
+        "binderfs_ns_entries",
+        "static dev_t binderfs_dev;\nstatic DEFINE_MUTEX(binderfs_minors_mutex);\n",
+        "static dev_t binderfs_dev;\n"
+        "static DEFINE_MUTEX(binderfs_minors_mutex);\n\n"
+        "struct binderfs_ns_entry {\n"
+        "\tstruct list_head node;\n"
+        "\tstruct binder_device *device;\n"
+        "\tstruct binderfs_info *info;\n"
+        "\tint minor;\n"
+        "};\n\n"
+        "static struct cdev binderfs_cdev;\n"
+        "static LIST_HEAD(binderfs_ns_entries);\n"
+        "static DEFINE_MUTEX(binderfs_ns_lock);\n",
+    )
+    patch_file(
+        binderfs_c,
+        "binderfs_lookup_mknod_device",
+        "bool is_binderfs_device(const struct inode *inode)\n"
+        "{\n"
+        "\tif (inode->i_sb->s_magic == BINDERFS_SUPER_MAGIC)\n"
+        "\t\treturn true;\n\n"
+        "\treturn false;\n"
+        "}\n",
+        "bool is_binderfs_device(const struct inode *inode)\n"
+        "{\n"
+        "\tif (inode->i_sb->s_magic == BINDERFS_SUPER_MAGIC)\n"
+        "\t\treturn true;\n\n"
+        "\treturn false;\n"
+        "}\n\n"
+        "struct binder_device *binderfs_lookup_mknod_device(dev_t rdev,\n"
+        "\t\t\t\t\t\t   struct dentry **proc_log_dir_out)\n"
+        "{\n"
+        "\tstruct binderfs_ns_entry *entry, *chosen = NULL;\n\n"
+        "\tif (MAJOR(rdev) != MAJOR(binderfs_dev))\n"
+        "\t\treturn NULL;\n\n"
+        "\tmutex_lock(&binderfs_ns_lock);\n"
+        "\tlist_for_each_entry(entry, &binderfs_ns_entries, node) {\n"
+        "\t\tif (entry->minor == MINOR(rdev)) {\n"
+        "\t\t\tchosen = entry;\n"
+        "\t\t\trefcount_inc(&chosen->device->ref);\n"
+        "\t\t\tif (proc_log_dir_out)\n"
+        "\t\t\t\t*proc_log_dir_out = chosen->info->proc_log_dir;\n"
+        "\t\t\tbreak;\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\tmutex_unlock(&binderfs_ns_lock);\n"
+        "\treturn chosen ? chosen->device : NULL;\n"
+        "}\n",
+    )
+    patch_file(
+        binderfs_c,
+        "struct binderfs_ns_entry *ns_entry = NULL;",
+        "\tstruct binderfs_info *info = sb->s_fs_info;\n",
+        "\tstruct binderfs_info *info = sb->s_fs_info;\n"
+        "\tstruct binderfs_ns_entry *ns_entry = NULL;\n",
+    )
+    patch_file(
+        binderfs_c,
+        "ns_entry = kzalloc(sizeof(*ns_entry)",
+        "\tdevice = kzalloc(sizeof(*device), GFP_KERNEL);\n"
+        "\tif (!device)\n"
+        "\t\tgoto err;\n",
+        "\tdevice = kzalloc(sizeof(*device), GFP_KERNEL);\n"
+        "\tif (!device)\n"
+        "\t\tgoto err;\n\n"
+        "\tns_entry = kzalloc(sizeof(*ns_entry), GFP_KERNEL);\n"
+        "\tif (!ns_entry)\n"
+        "\t\tgoto err;\n",
+    )
+    patch_file(
+        binderfs_c,
+        "list_add_tail(&ns_entry->node, &binderfs_ns_entries);",
+        "\tinode->i_private = device;\n"
+        "\td_instantiate(dentry, inode);\n"
+        "\tfsnotify_create(root->d_inode, dentry);\n"
+        "\tinode_unlock(d_inode(root));\n\n"
+        "\treturn 0;\n\n"
+        "err:\n"
+        "\tkfree(name);\n",
+        "\tinode->i_private = device;\n"
+        "\td_instantiate(dentry, inode);\n"
+        "\tfsnotify_create(root->d_inode, dentry);\n"
+        "\tns_entry->device = device;\n"
+        "\tns_entry->info = info;\n"
+        "\tns_entry->minor = minor;\n"
+        "\tmutex_lock(&binderfs_ns_lock);\n"
+        "\tlist_add_tail(&ns_entry->node, &binderfs_ns_entries);\n"
+        "\tmutex_unlock(&binderfs_ns_lock);\n"
+        "\tinode_unlock(d_inode(root));\n\n"
+        "\treturn 0;\n\n"
+        "err:\n"
+        "\tkfree(ns_entry);\n"
+        "\tkfree(name);\n",
+    )
+    patch_file(
+        binderfs_c,
+        "list_for_each_entry_safe(entry, tmp, &binderfs_ns_entries, node)",
+        "static void binderfs_evict_inode(struct inode *inode)\n"
+        "{\n"
+        "\tstruct binder_device *device = inode->i_private;\n"
+        "\tstruct binderfs_info *info = BINDERFS_SB(inode->i_sb);\n",
+        "static void binderfs_evict_inode(struct inode *inode)\n"
+        "{\n"
+        "\tstruct binder_device *device = inode->i_private;\n"
+        "\tstruct binderfs_info *info = BINDERFS_SB(inode->i_sb);\n"
+        "\tstruct binderfs_ns_entry *entry, *tmp;\n",
+    )
+    patch_file(
+        binderfs_c,
+        "list_del(&entry->node);",
+        "\tida_free(&binderfs_minors, device->miscdev.minor);\n"
+        "\tmutex_unlock(&binderfs_minors_mutex);\n\n"
+        "\tif (refcount_dec_and_test(&device->ref)) {\n",
+        "\tida_free(&binderfs_minors, device->miscdev.minor);\n"
+        "\tmutex_unlock(&binderfs_minors_mutex);\n\n"
+        "\tmutex_lock(&binderfs_ns_lock);\n"
+        "\tlist_for_each_entry_safe(entry, tmp, &binderfs_ns_entries, node) {\n"
+        "\t\tif (entry->device == device) {\n"
+        "\t\t\tlist_del(&entry->node);\n"
+        "\t\t\tkfree(entry);\n"
+        "\t\t\tbreak;\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\tmutex_unlock(&binderfs_ns_lock);\n\n"
+        "\tif (refcount_dec_and_test(&device->ref)) {\n",
+    )
+    patch_file(
+        binderfs_c,
+        "cdev_init(&binderfs_cdev",
+        "\tret = register_filesystem(&binder_fs_type);\n"
+        "\tif (ret) {\n"
+        "\t\tunregister_chrdev_region(binderfs_dev, BINDERFS_MAX_MINOR);\n"
+        "\t\treturn ret;\n"
+        "\t}\n",
+        "\tcdev_init(&binderfs_cdev, &binder_fops);\n"
+        "\tbinderfs_cdev.owner = THIS_MODULE;\n"
+        "\tret = cdev_add(&binderfs_cdev, binderfs_dev, BINDERFS_MAX_MINOR);\n"
+        "\tif (ret) {\n"
+        "\t\tunregister_chrdev_region(binderfs_dev, BINDERFS_MAX_MINOR);\n"
+        "\t\treturn ret;\n"
+        "\t}\n\n"
+        "\tret = register_filesystem(&binder_fs_type);\n"
+        "\tif (ret) {\n"
+        "\t\tcdev_del(&binderfs_cdev);\n"
+        "\t\tunregister_chrdev_region(binderfs_dev, BINDERFS_MAX_MINOR);\n"
+        "\t\treturn ret;\n"
+        "\t}\n",
+    )
+
+    # AnCo apexd expects 1:1 loop device minor numbering (loopN = 7:N);
+    # ignore bootloader cmdline loop.max_part=7 which strides minors by 8.
+    patch_file(
+        loop_c,
+        "ignore bootloader loop.max_part=7",
+        "\tpart_shift = 0;\n\tif (max_part > 0) {\n",
+        "\t/* AnCo apexd expects 1:1 loop minor numbering; ignore bootloader loop.max_part=7 */\n"
+        "\tmax_part = 0;\n"
+        "\tpart_shift = 0;\n"
+        "\tif (max_part > 0) {\n",
+    )
+
     print("=== All OHOS 7.0 Linux 6.12 kernel patches applied cleanly ===")
 
 
