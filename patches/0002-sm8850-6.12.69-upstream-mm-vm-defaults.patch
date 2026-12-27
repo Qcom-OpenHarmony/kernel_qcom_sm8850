@@ -1,0 +1,55 @@
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 3da165f4e..8501d3424 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -350,7 +350,7 @@ const char * const migratetype_names[MIGRATE_TYPES] = {
+ int min_free_kbytes = 1024;
+ int user_min_free_kbytes = -1;
+ static int watermark_boost_factor __read_mostly = 15000;
+-static int watermark_scale_factor = 10;
++static int watermark_scale_factor = 125;
+ 
+ /* movable_zone is the "real" zone pages in ZONE_MOVABLE are taken from */
+ int movable_zone;
+diff --git a/mm/swap.c b/mm/swap.c
+index cdbd8f9bd..931ca3f14 100644
+--- a/mm/swap.c
++++ b/mm/swap.c
+@@ -1148,13 +1148,8 @@ void folio_batch_remove_exceptionals(struct folio_batch *fbatch)
+  */
+ void __init swap_setup(void)
+ {
+-	unsigned long megs = totalram_pages() >> (20 - PAGE_SHIFT);
+-
+-	/* Use a smaller cluster for small-memory machines */
+-	if (megs < 16)
+-		page_cluster = 2;
+-	else
+-		page_cluster = 3;
++	/* Disable swap read-ahead cluster for low-latency zRAM page-ins */
++	page_cluster = 0;
+ 	/*
+ 	 * Right now other parts of the system means that we
+ 	 * _really_ don't want to cluster much more
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 33275e025..889da22d2 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -213,7 +213,7 @@ struct scan_control {
+ /*
+  * From 0 .. MAX_SWAPPINESS.  Higher means more swappy.
+  */
+-int vm_swappiness = 60;
++int vm_swappiness = 100;
+ 
+ #ifdef CONFIG_MEMCG
+ 
+@@ -4271,7 +4271,7 @@ static bool lruvec_is_reclaimable(struct lruvec *lruvec, struct scan_control *sc
+ }
+ 
+ /* to protect the working set of the last N jiffies */
+-static unsigned long lru_gen_min_ttl __read_mostly;
++static unsigned long lru_gen_min_ttl __read_mostly = HZ;
+ 
+ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
+ {

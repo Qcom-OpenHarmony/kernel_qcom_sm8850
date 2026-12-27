@@ -56,3 +56,25 @@ CONFIG_IP_NF_TARGET_TTL=y
 CONFIG_IP6_NF_TARGET_HL=y
 CONFIG_IP6_NF_NAT=y
 CONFIG_IP6_NF_TARGET_MASQUERADE=y
+
+# KMI/ABI-safe upstream performance & memory optimizations (GKI 6.12 compatible)
+# 1. Cross-TU ThinLTO (matches stock Android 16 GKI 6.12; preserves gendwarfksyms CRCs)
+# CONFIG_LTO_NONE is not set
+CONFIG_LTO_CLANG_THIN=y
+
+# 2. THP madvise-only default (eliminates 300MB+ AnonHugePages bloat & compaction stalls)
+# CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS is not set
+CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y
+
+# 3. Default TCP BBR + FQ qdisc for lower Wi-Fi latency & higher streaming throughput
+CONFIG_TCP_CONG_BBR=y
+CONFIG_DEFAULT_BBR=y
+CONFIG_DEFAULT_TCP_CONG="bbr"
+CONFIG_NET_SCH_FQ=y
+CONFIG_DEFAULT_FQ=y
+CONFIG_DEFAULT_NET_SCH="fq"
+
+# 4. Fast LZ4 default zRAM compressor (paired with CONFIG_ZRAM_MULTI_COMP zstd secondary)
+# CONFIG_ZRAM_DEF_COMP_LZORLE is not set
+CONFIG_ZRAM_DEF_COMP_LZ4=y
+CONFIG_ZRAM_DEF_COMP="lz4"
