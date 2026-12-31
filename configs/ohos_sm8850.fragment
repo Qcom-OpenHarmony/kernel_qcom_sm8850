@@ -4,6 +4,11 @@
 
 CONFIG_ACCESS_TOKENID=y
 
+# OpenHarmony sharefs (cross-app file:// URI & /mnt/share + appdata sharing)
+CONFIG_SHARE_FS=y
+CONFIG_SHAREFS_SUPPORT_OVERRIDE=y
+CONFIG_SHAREFS_SUPPORT_WRITE=y
+
 # Binder IPC (OHOS standard system)
 CONFIG_ANDROID_BINDER_IPC=y
 CONFIG_ANDROID_BINDERFS=y

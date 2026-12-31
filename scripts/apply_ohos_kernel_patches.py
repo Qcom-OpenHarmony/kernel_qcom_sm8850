@@ -44,6 +44,27 @@ def main():
     shutil.copytree(ohos_drv / "accesstokenid", dst_at)
     print(f"[COPY] {dst_at}")
 
+    # 1b. Copy fs/sharefs/ (OpenHarmony cross-app URI & appdata sharefs)
+    src_sfs = ohos_drv / "sharefs"
+    if src_sfs.is_dir():
+        dst_sfs = kdir / "fs/sharefs"
+        if dst_sfs.exists():
+            shutil.rmtree(dst_sfs)
+        shutil.copytree(src_sfs, dst_sfs)
+        print(f"[COPY] {dst_sfs}")
+        patch_file(
+            kdir / "fs/Kconfig",
+            'source "fs/sharefs/Kconfig"',
+            'source "fs/unicode/Kconfig"\n',
+            'source "fs/unicode/Kconfig"\nsource "fs/sharefs/Kconfig"\n',
+        )
+        patch_file(
+            kdir / "fs/Makefile",
+            "CONFIG_SHARE_FS",
+            "obj-$(CONFIG_EROFS_FS)\t\t+= erofs/\n",
+            "obj-$(CONFIG_EROFS_FS)\t\t+= erofs/\nobj-$(CONFIG_SHARE_FS)\t\t+= sharefs/\n",
+        )
+
     # 2. drivers/Kconfig & drivers/Makefile
     patch_file(
         kdir / "drivers/Kconfig",
@@ -268,9 +289,9 @@ def main():
     # container /dev/binder & /dev/hwbinder (mknod'd with host binderfs major:minor)
     # resolve directly to the host binderfs device (allowing Android servicemanager
     # to register as SA 9999 with host OHOS samgr).
-    binder_internal_h = k / "drivers/android/binder_internal.h"
-    binderfs_c = k / "drivers/android/binderfs.c"
-    loop_c = k / "drivers/block/loop.c"
+    binder_internal_h = kdir / "drivers/android/binder_internal.h"
+    binderfs_c = kdir / "drivers/android/binderfs.c"
+    loop_c = kdir / "drivers/block/loop.c"
 
     patch_file(
         binder_internal_h,

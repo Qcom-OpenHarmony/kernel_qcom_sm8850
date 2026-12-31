@@ -146,6 +146,9 @@ fi
     --set-str LOCALVERSION "-android16-6-g5fd39602326e-ab16372235-4k" \
     --disable LOCALVERSION_AUTO \
     --enable ACCESS_TOKENID \
+    --enable SHARE_FS \
+    --enable SHAREFS_SUPPORT_OVERRIDE \
+    --enable SHAREFS_SUPPORT_WRITE \
     --enable GENDWARFKSYMS \
     --enable EXTENDED_MODVERSIONS \
     --enable CFI_CLANG \
